@@ -1,5 +1,6 @@
 name: Build APK
 
+# Il repo contiene solo lo zip (exdiv-alert.zip) nella radice: il workflow lo decomprime e compila.
 on:
   push:
     branches: [main]
@@ -14,6 +15,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Decomprimi lo zip
+        run: |
+          ZIP=$(find . -maxdepth 2 -name '*.zip' -not -path './.git/*' | head -n 1)
+          if [ -z "$ZIP" ]; then echo "Nessuno zip trovato nel repo"; exit 1; fi
+          echo "Uso: $ZIP"
+          mkdir -p "$RUNNER_TEMP/src"
+          unzip -q "$ZIP" -d "$RUNNER_TEMP/src"
+          PKG=$(find "$RUNNER_TEMP/src" -name package.json -not -path '*/node_modules/*' | head -n 1)
+          if [ -z "$PKG" ]; then echo "package.json non trovato nello zip"; exit 1; fi
+          echo "PROJECT_DIR=$(dirname "$PKG")" >> "$GITHUB_ENV"
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -24,26 +36,32 @@ jobs:
           java-version: 21
 
       - name: Installa dipendenze
+        working-directory: ${{ env.PROJECT_DIR }}
         run: npm install --no-audit --no-fund
 
       - name: Test logica
+        working-directory: ${{ env.PROJECT_DIR }}
         run: npm test
 
       - name: Genera progetto Android
+        working-directory: ${{ env.PROJECT_DIR }}
         run: |
           npx cap add android
           node scripts/patch-android.js
           npx cap sync android
 
-      - name: Compila APK (debug, firmato con la chiave di debug)
-        working-directory: android
+      - name: Compila APK (debug)
+        working-directory: ${{ env.PROJECT_DIR }}/android
         run: ./gradlew assembleDebug --no-daemon
+
+      - name: Copia APK
+        run: cp "$PROJECT_DIR/android/app/build/outputs/apk/debug/app-debug.apk" "$RUNNER_TEMP/ExDivAlert.apk"
 
       - name: Salva APK come artefatto
         uses: actions/upload-artifact@v4
         with:
           name: ExDivAlert-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ runner.temp }}/ExDivAlert.apk
 
       - name: Pubblica APK nella release "latest"
         if: github.ref == 'refs/heads/main'
@@ -52,5 +70,5 @@ jobs:
           tag_name: latest
           name: ExDiv Alert (ultima build)
           prerelease: true
-          files: android/app/build/outputs/apk/debug/app-debug.apk
+          files: ${{ runner.temp }}/ExDivAlert.apk
           
