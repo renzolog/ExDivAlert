@@ -17,7 +17,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
 
       - uses: actions/setup-java@v4
         with:
@@ -25,7 +24,7 @@ jobs:
           java-version: 21
 
       - name: Installa dipendenze
-        run: npm ci
+        run: npm install --no-audit --no-fund
 
       - name: Test logica
         run: npm test
